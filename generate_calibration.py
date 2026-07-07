@@ -193,7 +193,7 @@ def main():
     args = ap.parse_args()
     generate(args.out)
     print(f"Wrote diffuse_grid.tga, 4 spec sweeps, and manifest.json to {args.out}/")
-    print("Install as car_<custid>.tga + car_spec_<custid>.tga — see SHOOTING_PROTOCOL.md")
+    print("Install as car_<custid>.tga + car_spec_<custid>.tga - see SHOOTING_PROTOCOL.md")
 
 
 if __name__ == "__main__":
