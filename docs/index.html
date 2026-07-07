@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>spec-lab — iRacing finish decoder</title>
+<meta name="description" content="Generate iRacing spec-map calibration liveries and fit the paint shader's response curves from in-sim screenshots — fully in your browser.">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230b0b0d'/%3E%3Crect x='2' y='2' width='5' height='5' fill='%23f0b64b'/%3E%3Crect x='9' y='9' width='5' height='5' fill='%23f0b64b'/%3E%3Crect x='9' y='2' width='5' height='5' fill='%23555'/%3E%3Crect x='2' y='9' width='5' height='5' fill='%23555'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="brand">
+    <h1>SPEC<span class="accent">·</span>LAB</h1>
+    <span class="tag">the iRacing finish decoder — calibration liveries &amp; shader response fitting, fully in-browser</span>
+  </div>
+  <div class="stripe"></div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button id="tab-generator" class="active" data-tab="generator">Generator</button>
+  <button id="tab-analyzer" data-tab="analyzer">Analyzer</button>
+  <button id="tab-howto" data-tab="howto">How-to</button>
+</nav>
+
+<!-- ======================= GENERATOR ======================= -->
+<section id="panel-generator" class="tab-panel active">
+  <div class="gen-layout">
+    <div>
+      <div class="panel">
+        <h2>Preview</h2>
+        <div class="row" style="margin-bottom:12px">
+          <label class="lbl" for="gen-preview-select">Map</label>
+          <select id="gen-preview-select">
+            <option value="diffuse">diffuse_grid.tga — labeled swatch grid</option>
+            <option value="R">spec_sweep_R.tga — metallic sweep</option>
+            <option value="G">spec_sweep_G.tga — roughness sweep</option>
+            <option value="B">spec_sweep_B.tga — clearcoat sweep</option>
+            <option value="RG">spec_matrix_RG.tga — R×G interaction</option>
+          </select>
+        </div>
+        <div class="preview-box"><canvas id="gen-preview" width="512" height="512"></canvas></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel">
+        <h2>Calibration set — downloads</h2>
+        <p class="hint">2048×2048 uncompressed 32-bit TGA, identical to the Python
+          generator's output. Install per the shoot workflow (How-to tab):
+          diffuse as <code>car_&lt;custid&gt;.tga</code>, one spec sweep at a time as
+          <code>car_spec_&lt;custid&gt;.tga</code>.</p>
+        <div class="dl-list">
+          <div class="dl-row"><button class="btn" data-dl="diffuse">diffuse_grid.tga</button>
+            <span class="desc">16×16 mid-gray swatches, hex labels, corner fiducials</span></div>
+          <div class="dl-row"><button class="btn" data-dl="R">spec_sweep_R.tga</button>
+            <span class="desc">R (metallic) steps 0→255; G=128, B=255</span></div>
+          <div class="dl-row"><button class="btn" data-dl="G">spec_sweep_G.tga</button>
+            <span class="desc">G (roughness) steps 0→255; R=0, B=255</span></div>
+          <div class="dl-row"><button class="btn" data-dl="B">spec_sweep_B.tga</button>
+            <span class="desc">B (clearcoat) steps 0→255; R=0, G=128</span></div>
+          <div class="dl-row"><button class="btn" data-dl="RG">spec_matrix_RG.tga</button>
+            <span class="desc">R = col×17, G = row×17, B=255 (interaction sweep)</span></div>
+          <div class="dl-row"><button class="btn" data-dl="manifest">manifest.json</button>
+            <span class="desc">grid geometry + per-cell spec RGB for every sweep</span></div>
+        </div>
+        <div class="row" style="margin-top:16px">
+          <button class="btn primary" id="gen-dl-all">Download all six files</button>
+          <span class="desc" id="gen-status"></span>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Channel semantics</h2>
+        <p class="hint" style="margin:0">
+          <b>R</b> = metallic (0 dielectric → 255 metal) &nbsp;·&nbsp;
+          <b>G</b> = roughness (0 smooth → 255 rough) &nbsp;·&nbsp;
+          <b>B</b> = clearcoat (per iRacing docs; empirically TBD) &nbsp;·&nbsp;
+          <b>A</b> = spec mask (255 everywhere in this set).
+          See <a href="https://github.com/OblivionsPeak/spec-lab/blob/main/NOTES.md" style="color:var(--accent)">NOTES.md</a> for sourcing.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= ANALYZER ======================= -->
+<section id="panel-analyzer" class="tab-panel">
+  <div class="panel">
+    <h2>1 · Manifest &amp; sweep</h2>
+    <div class="row">
+      <label class="lbl" for="an-sweep">Sweep</label>
+      <select id="an-sweep">
+        <option value="R">R — metallic</option>
+        <option value="G">G — roughness</option>
+        <option value="B">B — clearcoat</option>
+        <option value="RG">RG — interaction matrix</option>
+      </select>
+      <span class="lbl" id="an-manifest-state">manifest: built-in (regenerated)</span>
+      <button class="btn small" id="an-manifest-load">Load manifest.json…</button>
+      <input type="file" id="an-manifest-file" accept=".json,application/json" hidden>
+      <label class="lbl" for="an-exclude" style="margin-left:auto">Exclude cells</label>
+      <input type="text" id="an-exclude" placeholder="e.g. 0,15,240" style="width:150px" title="comma-separated cell indices to skip (off-panel cells)">
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>2 · Screenshots</h2>
+    <p class="hint">One or more in-sim screenshots of the calibration grid, tagged by
+      time-of-day / sun angle (<span class="mono">am08</span>, <span class="mono">noon</span>,
+      <span class="mono">pm17_shade</span>, …). PNG/BMP only — never JPEG.</p>
+    <div class="dropzone" id="an-drop">
+      <strong>Drop screenshots here</strong> or click to browse
+      <input type="file" id="an-files" accept="image/*" multiple hidden>
+    </div>
+    <div class="shot-list" id="an-shots"></div>
+  </div>
+
+  <div class="panel">
+    <h2>3 · Analyze</h2>
+    <div class="row">
+      <button class="btn primary" id="an-run" disabled>Analyze</button>
+      <button class="btn" id="an-csv" disabled>Download CSV</button>
+      <span class="desc" id="an-status" style="color:var(--text-dim);font-size:13px"></span>
+    </div>
+    <div id="an-results"></div>
+  </div>
+</section>
+
+<!-- ======================= HOW-TO ======================= -->
+<section id="panel-howto" class="tab-panel">
+  <div class="panel howto">
+    <h2>The workflow — generate → shoot → analyze</h2>
+    <ol>
+      <li><b>Generate</b> — grab the six files from the Generator tab.</li>
+      <li><b>Install</b> — with the sim closed, copy into
+        <code>Documents\iRacing\paint\&lt;car_folder&gt;\</code>:
+        <code>diffuse_grid.tga</code> → <code>car_&lt;custid&gt;.tga</code> and ONE spec sweep →
+        <code>car_spec_&lt;custid&gt;.tga</code>. Disable Trading Paints while shooting.
+        You'll do four passes, one per spec file — the diffuse never changes.</li>
+      <li><b>Car</b> — NASCAR Super Late Model (fallback: NASCAR Truck). Its door/side
+        panels are the flattest paintable surfaces in the sim, so every swatch sees
+        (approximately) the same surface normal.</li>
+      <li><b>Session</b> — offline Test Drive, wide flat pit lane/apron, no overhead
+        shadows. Weather: clear skies, static time (no progression), fixed date.
+        Same track and settings for every pass.</li>
+      <li><b>Graphics</b> — HDR <b>off</b>, post-processing/sharpening off, motion blur
+        off, reflections + shader detail + car texture quality maxed, 16x AF,
+        4x MSAA (not post-AA), gamma/brightness at defaults. Frame every shot the
+        same way — the sim's auto-exposure is the biggest confound.</li>
+      <li><b>Camera</b> — park the car and don't move it. Replay camera tool
+        (<code>Ctrl+F12</code>), perpendicular to the door panel, whole grid framed
+        with margin, FOV ~25–35°. Save the camera so all passes match.</li>
+      <li><b>Shot list</b> — per spec file, screenshot at session times
+        <span class="mono">08:00 · 10:00 · 12:30 · 15:00 · 17:00</span>, sun-facing side
+        and shaded side each time (10 shots per file, 40 total).
+        iRacing capture: <code>Alt+Print Screen</code>, format PNG/BMP in
+        <code>app.ini</code>. Name them immediately: <span class="mono">R_am08_sun.png</span>, …</li>
+      <li><b>Sanity check</b> — cell <span class="mono">00</span> vs cell
+        <span class="mono">FF</span> must look clearly different in every sweep;
+        no shadow may cross the grid; labels must be legible.</li>
+      <li><b>Analyze</b> — load the screenshots in the Analyzer tab, tag each by sun
+        angle, click the four grid corners (magnifier helps), and fit. Check the
+        overlay: sample crosses must sit inside swatches. Keep the raw screenshots
+        forever — re-analysis is free.</li>
+    </ol>
+    <div class="callout">
+      Full procedure with rationale:
+      <a href="https://github.com/OblivionsPeak/spec-lab/blob/main/SHOOTING_PROTOCOL.md">SHOOTING_PROTOCOL.md</a>
+      &nbsp;·&nbsp; channel research:
+      <a href="https://github.com/OblivionsPeak/spec-lab/blob/main/NOTES.md">NOTES.md</a>
+    </div>
+    <p class="hint">End goal: a measured transfer function
+      <span class="mono">spec RGB × sun angle → rendered response</span> that can be ported
+      into <a href="https://oblivionspeak.github.io/clearcoat/" style="color:var(--accent)">Clearcoat</a>'s
+      fragment shader, so the browser preview and the sim agree.</p>
+  </div>
+</section>
+
+<footer>
+  spec-lab · <a href="https://github.com/OblivionsPeak/spec-lab">github.com/OblivionsPeak/spec-lab</a>
+  · runs entirely in your browser — no uploads, no server
+</footer>
+
+</div>
+
+<!-- corner picker overlay -->
+<div id="picker-overlay">
+  <div id="picker-toolbar">
+    <span>Click the grid outline corners in order:
+      <span class="step" id="picker-step">TL</span></span>
+    <button class="btn small" id="picker-undo">Undo point</button>
+    <button class="btn small" id="picker-cancel">Cancel</button>
+    <button class="btn small primary" id="picker-save" disabled>Save corners</button>
+  </div>
+  <div id="picker-stage"><canvas id="picker-canvas"></canvas></div>
+</div>
+<canvas id="loupe" width="160" height="160"></canvas>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
