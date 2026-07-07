@@ -41,6 +41,45 @@ A measured transfer function `spec RGB × sun angle → rendered response` that
 can be ported into Clearcoat's fragment shader, replacing its current
 hand-tuned approximation, so the browser preview and the sim agree.
 
+## Web app
+
+`docs/` contains a fully client-side port of the toolkit — vanilla JS, no build
+step, no external dependencies, nothing uploaded anywhere. Open
+`docs/index.html` (or the GitHub Pages deployment) and you get:
+
+- **Generator tab** — renders the same calibration set and downloads
+  `diffuse_grid.tga`, the four spec sweeps, and `manifest.json`. The spec-map
+  TGAs are **byte-identical** to the Python generator's output (same grid
+  geometry, sweep tables, TGA layout incl. the v2 footer); the diffuse differs
+  only in label glyph rendering (canvas font vs Pillow's default font).
+- **Analyzer tab** — load screenshots, tag them by sun angle, click the four
+  grid corners (magnifier loupe for precision), and it warp-samples every
+  swatch, fits `lum = a + b·xᵞ` in linear luminance, and renders response-curve
+  plots, RG heatmaps, overlay diagnostics, and a CSV matching
+  `analyze.py`'s `<sweep>_data.csv`.
+- **How-to tab** — the shooting protocol, condensed.
+
+The numeric core (grid math, TGA codec, homography, sampling, curve fitting)
+lives in `docs/js/lib/` as plain ES modules that also run under Node. Test it
+with:
+
+```
+node docs/tests/run-tests.mjs
+```
+
+This covers TGA round-trip, manifest parity against a committed
+Python-generated manifest, homography recovery, and synthetic end-to-end gamma
+recovery (mirroring `test_pipeline.py`). To additionally byte-compare the
+generated TGAs against fresh Python output:
+
+```
+python generate_calibration.py --out output
+SPEC_LAB_PY_OUT=output node docs/tests/run-tests.mjs
+```
+
+The Python tooling remains the reference implementation; the web app is an
+additional interface, not a replacement.
+
 ## Requirements
 
 Uses **system Python** (3.14 at time of writing) — no venv needed; the only
@@ -62,6 +101,7 @@ analyze.py                screenshot → response curves
 test_pipeline.py          synthetic end-to-end test
 SHOOTING_PROTOCOL.md      the in-sim capture procedure
 NOTES.md                  spec channel semantics research + citations
+docs/                     client-side web app (generator + analyzer) + Node tests
 output/                   generated TGAs + manifest (gitignored, regenerable)
 results/                  CSVs + plots from analyze.py (gitignored)
 ```
